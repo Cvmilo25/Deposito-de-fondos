@@ -319,7 +319,7 @@ details summary{cursor:pointer;font-weight:700}
 /* ---------- Datos ---------- */
 const slug=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 const grp=p=>/^adv/.test(p)?'adv':/^(adj|past)/.test(p)?'adj':/^v/.test(p)?'v':/^n/.test(p)?'n':/^idiom/.test(p)?'idiom':'other';
-const WORDS=W.map((a,i)=>({id:slug(a[0]),i,w:a[0],pos:a[1],ipa:a[2],es:a[3],def:a[4],exM:a[5],simple:a[6],ex:[[a[7],a[8]],[a[9],a[10]]],col:a[11].split(';').map(s=>s.trim()).filter(Boolean),syn:a[12],err:a[13],hook:a[14],g:grp(a[1])}));
+const WORDS=W.map((a,i)=>({id:slug(a[0]),i,added:!!a[15],w:a[0],pos:a[1],ipa:a[2],es:a[3],def:a[4],exM:a[5],simple:a[6],ex:[[a[7],a[8]],[a[9],a[10]]],col:a[11].split(';').map(s=>s.trim()).filter(Boolean),syn:a[12],err:a[13],hook:a[14],g:grp(a[1])}));
 const BY=Object.fromEntries(WORDS.map(w=>[w.id,w]));
 const BLOCK=6, BLOCKS=[];
 for(let i=0;i<WORDS.length;i+=BLOCK) BLOCKS.push(WORDS.slice(i,i+BLOCK).map(w=>w.id));
@@ -350,11 +350,16 @@ function lev(a,b){const m=a.length,n=b.length;if(!m)return n;if(!n)return m;let 
 function dayKey(t=Date.now()){const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function accepts(w,typed,form){
   const t=norm(typed); if(!t) return {ok:false,empty:true};
-  const c=new Set([w.w,baseOf(w),form].filter(Boolean).map(norm));
+  const c=new Set([w.w,baseOf(w),form,formOf(w.ex[0][0]),formOf(w.ex[1][0])].filter(Boolean).map(norm));
   for(const x of [...c]){c.add(x.replace(/-/g,' '));c.add(x.replace(/'/g,''));}
   const tv=[t,t.replace(/-/g,' '),t.replace(/'/g,'')];
   if(tv.some(x=>c.has(x))) return {ok:true};
   const b=norm(baseOf(w));
+  const bt=b.split(' '), tt=t.split(' ');
+  if(bt.length>1&&tt.length===bt.length&&tt.slice(1).join(' ')===bt.slice(1).join(' ')){
+    const v=bt[0], irr={go:['went','gone','goes','going'],come:['came','comes','coming'],caught:['catch','catches','catching']};
+    if((irr[v]||[]).concat([v,v+'s',v+'es',v+'ed',v+'d',v+'ing']).includes(tt[0])) return {ok:true,inflected:true};
+  }
   if(b.length>=3&&t.startsWith(b)&&t.length-b.length<=3) return {ok:true,inflected:true};
   for(const x of c){const lim=x.length>=9?2:x.length>=5?1:0;if(lim&&lev(t,x)<=lim) return {ok:true,typo:x};}
   return {ok:false};
@@ -579,9 +584,9 @@ function renderStudy(){
   if(ST.step===0) body=`
     <div class="sec"><p class="eyebrow">Significado en español</p><p style="font-size:1.2rem">${esc(w.es)}</p></div>
     <div class="sec"><p class="eyebrow">Explicación sencilla (inglés)</p><p style="font-size:1.1rem">${esc(w.simple)}</p></div>
-    <div class="sec"><p class="eyebrow">Definición del material</p><p class="muted">${esc(w.def)}</p></div>`;
+    <div class="sec"><p class="eyebrow">${w.added?'Definición':'Definición del material'}</p><p class="muted">${esc(w.def)}</p></div>`;
   if(ST.step===1) body=`
-    <div class="sec"><p class="eyebrow">Ejemplo del material</p><p style="font-size:1.1rem">${esc(w.exM)}</p><p class="note">El material incluye esta frase de ejemplo. La frase original de la lectura no aparece en el material, así que no se muestra.</p></div>
+    ${w.added?`<p class="note">Expresión añadida por ti: no viene del material de la lectura, así que no tiene frase de la lista.</p>`:`<div class="sec"><p class="eyebrow">Ejemplo del material</p><p style="font-size:1.1rem">${esc(w.exM)}</p><p class="note">El material incluye esta frase de ejemplo. La frase original de la lectura no aparece en el material, así que no se muestra.</p></div>`}
     <div class="sec"><p class="eyebrow">Ejemplos en contexto</p>${w.ex.map((e,i)=>`<div class="ex-line"><p style="font-size:1.1rem">${mk(e[0])} ${spk(plain(e[0]))}</p>${ST.rev['tr'+i]?`<p class="tr fade-in">${esc(e[1])}</p>`:`<button class="btn ghost sm" data-act="rev" data-k="tr${i}" style="justify-self:start">Ver traducción</button>`}</div>`).join('')}
     <p class="small muted">Intenta entender cada frase en inglés antes de mirar la traducción.</p></div>`;
   if(ST.step===2) body=`
@@ -976,8 +981,8 @@ function detailHTML(id){
     <div class="word-head"><div style="flex:1;min-width:0"><div class="w">${esc(w.w)}</div><div class="meta"><span class="pos">${esc(w.pos)}</span><span class="ipa">${esc(w.ipa)}</span>${p.hard?'<span class="chip hard">Difícil</span>':''}${p.saved?'<span class="chip saved">Guardada</span>':''}${p.known?'<span class="chip ok">Marcada como aprendida</span>':''}</div></div>${spk(w.w)}</div>
     ${p.seen?`<p class="small muted">${p.due>Date.now()?`Próximo repaso ${fmtWhen(p.due)}.`:'Toca repasarla.'} Aciertos ${p.hist.filter(h=>h[2]).length} · errores ${p.wrong}.</p>`:''}
     ${sec('es','Significado','<p style="font-size:1.15rem">'+esc(w.es)+'</p>')}
-    ${sec('simple','Explicación sencilla','<p>'+esc(w.simple)+'</p><p class="small muted">Definición del material: '+esc(w.def)+'</p>')}
-    ${sec('ctx','Ejemplo del material','<p>'+esc(w.exM)+'</p><p class="note">La frase original de la lectura no está incluida en el material; esta es la frase de ejemplo que trae la lista.</p>')}
+    ${sec('simple','Explicación sencilla','<p>'+esc(w.simple)+'</p><p class="small muted">'+(w.added?'Definición: ':'Definición del material: ')+esc(w.def)+'</p>')}
+    ${w.added?'<p class="note">Expresión añadida por ti: no viene del material de la lectura.</p>':sec('ctx','Ejemplo del material','<p>'+esc(w.exM)+'</p><p class="note">La frase original de la lectura no está incluida en el material; esta es la frase de ejemplo que trae la lista.</p>')}
     ${sec('ex','Ejemplos en contexto',w.ex.map(e=>`<div class="ex-line"><p>${mk(e[0])} ${spk(plain(e[0]))}</p><p class="tr">${esc(e[1])}</p></div>`).join(''))}
     ${sec('col','Combinaciones frecuentes','<div class="colls">'+w.col.map(c=>`<span>${esc(c)}</span>`).join('')+'</div>')}
     ${sec('syn','Sinónimos y diferencias','<p>'+esc(w.syn)+'</p>')}
